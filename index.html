@@ -1,0 +1,93 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Saar: news in short</title>
+<meta name="claude:search" content="A mobile-first, ad-free short news reader, similar to Inshorts. Swipe through story cards, pick a topic, and switch between India and World.">
+<style>
+:root{--bg:#eef0f4;--card:#fff;--ink:#14213d;--soft:#5b6478;--line:#d9dde6;--accent:#1f4fd1;--on:#fff;color-scheme:light}
+@media(prefers-color-scheme:dark){:root:not([data-theme=light]){--bg:#0e1526;--card:#172038;--ink:#eef1f8;--soft:#a3adc4;--line:#2b3656;--accent:#8aa8ff;--on:#0e1526;color-scheme:dark}}
+:root[data-theme=dark]{--bg:#0e1526;--card:#172038;--ink:#eef1f8;--soft:#a3adc4;--line:#2b3656;--accent:#8aa8ff;--on:#0e1526;color-scheme:dark}
+:root{box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}
+*{box-sizing:inherit;margin:0}
+html,body{height:100%}
+body{background:var(--bg);color:var(--ink);font:16px/1.55 system-ui,sans-serif;display:flex;flex-direction:column;max-width:520px;margin:auto}
+header{padding:10px 14px 0}
+.top{display:flex;justify-content:space-between;align-items:center}
+h1{font:700 1.5rem Georgia,serif}
+button{font:inherit;border:1px solid var(--line);background:none;color:var(--ink);border-radius:99px;padding:6px 14px;cursor:pointer;white-space:nowrap}
+button[aria-pressed=true]{background:var(--accent);border-color:var(--accent);color:var(--on)}
+nav{display:flex;gap:8px;overflow-x:auto;padding:10px 0;scrollbar-width:none}
+#note{font-size:.8rem;color:var(--soft);padding:0 14px 6px}
+main{flex:1;min-height:0;overflow-y:auto;scroll-snap-type:y mandatory}
+article{height:100%;scroll-snap-align:start;scroll-snap-stop:always;padding:4px 10px 10px}
+.card{height:100%;background:var(--card);border-radius:14px;overflow:hidden;display:flex;flex-direction:column}
+.pic{height:36%;flex:none;background:var(--line) center/cover}
+.text{padding:16px;flex:1;min-height:0;overflow:auto}
+h2{font:700 1.3rem/1.3 Georgia,serif;margin-bottom:10px}
+footer{display:flex;justify-content:space-between;align-items:center;gap:8px;padding:10px 16px;border-top:1px solid var(--line);font-size:.85rem;color:var(--soft)}
+a{color:var(--accent)}
+.empty{padding:40px 20px;text-align:center}
+</style>
+</head>
+<body>
+<header>
+  <div class="top"><h1>Saar</h1><div id="region"></div></div>
+  <nav id="topics" aria-label="Topics"></nav>
+</header>
+<p id="note">Loading news…</p>
+<main id="feed"></main>
+<script>
+const TOPICS=["Top","Politics","Geopolitics","Business","Tech","Science","Sports","Health","Entertainment"];
+let region="India",topic="Top",data=null;
+const $=id=>document.getElementById(id);
+const esc=s=>String(s||"").replace(/[&<>"']/g,c=>"&#"+c.charCodeAt(0)+";");
+const web=u=>/^https?:\/\//.test(u||"")?u:"";
+const ago=t=>{if(!t)return"";const m=Math.max(1,Math.round((Date.now()-new Date(t))/60000));return m<60?m+" min ago":m<1440?Math.round(m/60)+" h ago":Math.round(m/1440)+" d ago"};
+
+function sample(){
+  const items=[];
+  for(const r of ["India","World"])for(const t of TOPICS)for(let i=1;i<=3;i++)items.push({region:r,topic:t,source:"Sample source",title:`Sample ${t} headline ${i} (${r})`,summary:"This is placeholder text, not real news. On your live site, this space holds a short summary of the story, about 60 words or fewer, taken from the publisher’s feed. Swipe up for the next card, tap a topic to filter, and switch between India and World at the top."});
+  return{sample:true,items};
+}
+function buttons(el,list,current,pick){
+  el.innerHTML="";
+  for(const name of list){
+    const b=document.createElement("button");
+    b.textContent=name;b.setAttribute("aria-pressed",name===current);
+    b.onclick=()=>pick(name);el.append(b," ");
+  }
+}
+function draw(){
+  buttons($("region"),["India","World"],region,v=>{region=v;draw()});
+  const left=$("topics").scrollLeft;
+  buttons($("topics"),TOPICS,topic,v=>{topic=v;draw()});
+  $("topics").scrollLeft=left;
+  const list=data.items.filter(x=>x.region===region&&x.topic===topic);
+  $("note").textContent=data.sample?"Sample preview. These are not real stories.":"Updated "+ago(data.updated);
+  $("feed").innerHTML=list.map((x,i)=>`<article><div class="card">
+    <div class="pic"${web(x.image)?` style="background-image:url('${esc(encodeURI(x.image))}')"`:""}></div>
+    <div class="text"><h2>${esc(x.title)}</h2><p>${esc(x.summary)}</p></div>
+    <footer><span>${esc(x.source)} ${ago(x.date)}<br>${web(x.link)?`<a href="${esc(x.link)}" target="_blank" rel="noopener">Read full story</a>`:""}</span><button data-i="${i}">Share</button></footer>
+  </div></article>`).join("")||'<p class="empty">No stories here yet. Try another topic.</p>';
+  $("feed").scrollTop=0;
+  $("feed").onclick=async e=>{
+    const b=e.target.closest("button[data-i]");if(!b)return;
+    const x=list[b.dataset.i],url=web(x.link)||location.href;
+    try{if(navigator.share)await navigator.share({title:x.title,url});
+    else{await navigator.clipboard.writeText(url);b.textContent="Link copied"}}catch(e){}
+  };
+}
+async function load(){
+  let next;
+  try{const r=await fetch("news.json?"+Date.now());if(!r.ok)throw 0;next=await r.json()}
+  catch(e){next=data||sample()}
+  const changed=!data||next.updated!==data.updated;
+  data=next;if(changed)draw();
+}
+load();
+document.addEventListener("visibilitychange",()=>{if(!document.hidden)load()});
+</script>
+</body>
+</html>
